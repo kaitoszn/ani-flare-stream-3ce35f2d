@@ -8,8 +8,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Upload, Film, Tv } from "lucide-react";
+import { Upload, Film, Tv, List, Pencil, Trash2 } from "lucide-react";
 
 const Admin = () => {
   const navigate = useNavigate();
@@ -38,11 +40,23 @@ const Admin = () => {
 
   const [animeList, setAnimeList] = useState<any[]>([]);
   const [seasonsList, setSeasonsList] = useState<any[]>([]);
+  const [episodesList, setEpisodesList] = useState<any[]>([]);
+  
+  // Edit episode state
+  const [editingEpisode, setEditingEpisode] = useState<any>(null);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [editVideoFile, setEditVideoFile] = useState<File | null>(null);
 
   useEffect(() => {
     checkAdminAccess();
     fetchAnime();
   }, []);
+
+  useEffect(() => {
+    if (selectedSeasonId) {
+      fetchEpisodes(selectedSeasonId);
+    }
+  }, [selectedSeasonId]);
 
   const checkAdminAccess = async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -88,6 +102,18 @@ const Admin = () => {
     
     if (data) {
       setSeasonsList(data);
+    }
+  };
+
+  const fetchEpisodes = async (seasonId: string) => {
+    const { data } = await supabase
+      .from("episodes")
+      .select("*, seasons(title, season_number, anime_id)")
+      .eq("season_id", seasonId)
+      .order("episode_number", { ascending: true });
+    
+    if (data) {
+      setEpisodesList(data);
     }
   };
 
@@ -204,8 +230,68 @@ const Admin = () => {
       setEpisodeDescription("");
       setVideoFile(null);
       setDurationMinutes("");
-    } catch (error) {
-      toast.error("Error creating episode");
+      if (selectedSeasonId) {
+        fetchEpisodes(selectedSeasonId);
+      }
+    } catch (error: any) {
+      toast.error(error.message || "Error creating episode");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateEpisode = async () => {
+    if (!editingEpisode) return;
+
+    setLoading(true);
+    try {
+      let videoUrl = editingEpisode.video_url;
+
+      if (editVideoFile) {
+        videoUrl = await uploadImage(editVideoFile, "anime-videos", "episodes");
+      }
+
+      const { error } = await supabase
+        .from("episodes")
+        .update({
+          episode_number: editingEpisode.episode_number,
+          title: editingEpisode.title,
+          description: editingEpisode.description,
+          video_url: videoUrl,
+          duration_minutes: editingEpisode.duration_minutes,
+        })
+        .eq("id", editingEpisode.id);
+
+      if (error) throw error;
+
+      toast.success("Episode updated successfully");
+      setEditDialogOpen(false);
+      setEditingEpisode(null);
+      setEditVideoFile(null);
+      fetchEpisodes(selectedSeasonId);
+    } catch (error: any) {
+      toast.error(error.message || "Error updating episode");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const deleteEpisode = async (episodeId: string) => {
+    if (!confirm("Are you sure you want to delete this episode?")) return;
+
+    setLoading(true);
+    try {
+      const { error } = await supabase
+        .from("episodes")
+        .delete()
+        .eq("id", episodeId);
+
+      if (error) throw error;
+
+      toast.success("Episode deleted successfully");
+      fetchEpisodes(selectedSeasonId);
+    } catch (error: any) {
+      toast.error(error.message || "Error deleting episode");
     } finally {
       setLoading(false);
     }
@@ -232,7 +318,7 @@ const Admin = () => {
         </div>
 
         <Tabs defaultValue="anime" className="w-full">
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="anime">
               <Film className="mr-2 h-4 w-4" />
               Create Anime
@@ -244,6 +330,10 @@ const Admin = () => {
             <TabsTrigger value="episode">
               <Upload className="mr-2 h-4 w-4" />
               Upload Episode
+            </TabsTrigger>
+            <TabsTrigger value="manage">
+              <List className="mr-2 h-4 w-4" />
+              Manage Episodes
             </TabsTrigger>
           </TabsList>
 
@@ -462,7 +552,214 @@ const Admin = () => {
               </CardContent>
             </Card>
           </TabsContent>
+
+          <TabsContent value="manage">
+            <Card className="border-border/40">
+              <CardHeader>
+                <CardTitle>Manage Episodes</CardTitle>
+                <CardDescription>
+                  View, edit, and delete episodes
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="manage-anime">Select Anime</Label>
+                  <select
+                    id="manage-anime"
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background"
+                    value={selectedAnimeId}
+                    onChange={(e) => {
+                      setSelectedAnimeId(e.target.value);
+                      fetchSeasons(e.target.value);
+                      setSelectedSeasonId("");
+                      setEpisodesList([]);
+                    }}
+                  >
+                    <option value="">Select an anime</option>
+                    {animeList.map((anime) => (
+                      <option key={anime.id} value={anime.id}>
+                        {anime.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="manage-season">Select Season</Label>
+                  <select
+                    id="manage-season"
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background"
+                    value={selectedSeasonId}
+                    onChange={(e) => setSelectedSeasonId(e.target.value)}
+                    disabled={!selectedAnimeId}
+                  >
+                    <option value="">Select a season</option>
+                    {seasonsList.map((season) => (
+                      <option key={season.id} value={season.id}>
+                        Season {season.season_number}: {season.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {episodesList.length > 0 && (
+                  <div className="rounded-md border border-border/40 mt-6">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Episode #</TableHead>
+                          <TableHead>Title</TableHead>
+                          <TableHead>Duration</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {episodesList.map((episode) => (
+                          <TableRow key={episode.id}>
+                            <TableCell className="font-medium">
+                              {episode.episode_number}
+                            </TableCell>
+                            <TableCell>{episode.title}</TableCell>
+                            <TableCell>
+                              {episode.duration_minutes ? `${episode.duration_minutes} min` : "N/A"}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setEditingEpisode(episode);
+                                    setEditDialogOpen(true);
+                                  }}
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => deleteEpisode(episode.id)}
+                                  disabled={loading}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+
+                {selectedSeasonId && episodesList.length === 0 && (
+                  <p className="text-center text-muted-foreground py-8">
+                    No episodes found for this season
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
         </Tabs>
+
+        <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Edit Episode</DialogTitle>
+              <DialogDescription>
+                Update episode details or replace the video file
+              </DialogDescription>
+            </DialogHeader>
+            {editingEpisode && (
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-episode-number">Episode Number</Label>
+                  <Input
+                    id="edit-episode-number"
+                    type="number"
+                    value={editingEpisode.episode_number}
+                    onChange={(e) =>
+                      setEditingEpisode({
+                        ...editingEpisode,
+                        episode_number: parseInt(e.target.value),
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-episode-title">Title</Label>
+                  <Input
+                    id="edit-episode-title"
+                    value={editingEpisode.title}
+                    onChange={(e) =>
+                      setEditingEpisode({
+                        ...editingEpisode,
+                        title: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-episode-description">Description</Label>
+                  <Textarea
+                    id="edit-episode-description"
+                    value={editingEpisode.description || ""}
+                    onChange={(e) =>
+                      setEditingEpisode({
+                        ...editingEpisode,
+                        description: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-duration">Duration (minutes)</Label>
+                  <Input
+                    id="edit-duration"
+                    type="number"
+                    value={editingEpisode.duration_minutes || ""}
+                    onChange={(e) =>
+                      setEditingEpisode({
+                        ...editingEpisode,
+                        duration_minutes: e.target.value ? parseInt(e.target.value) : null,
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-video-file">
+                    Replace Video File (MP4)
+                  </Label>
+                  <Input
+                    id="edit-video-file"
+                    type="file"
+                    accept="video/mp4"
+                    onChange={(e) => setEditVideoFile(e.target.files?.[0] || null)}
+                  />
+                  {!editVideoFile && (
+                    <p className="text-sm text-muted-foreground">
+                      Leave empty to keep the current video
+                    </p>
+                  )}
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setEditDialogOpen(false);
+                      setEditingEpisode(null);
+                      setEditVideoFile(null);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button onClick={updateEpisode} disabled={loading}>
+                    {loading ? "Updating..." : "Update Episode"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );
