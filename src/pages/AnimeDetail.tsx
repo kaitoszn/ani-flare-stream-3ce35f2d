@@ -196,7 +196,11 @@ const AnimeDetail = () => {
                             </p>
                           )}
                           <div className="flex gap-2">
-                            <Button size="sm" className="flex-1">
+                            <Button 
+                              size="sm" 
+                              className="flex-1"
+                              onClick={() => navigate(`/watch/${episode.id}`)}
+                            >
                               <Play className="mr-1 h-3 w-3" />
                               Watch
                             </Button>
