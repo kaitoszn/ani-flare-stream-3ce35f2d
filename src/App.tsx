@@ -9,6 +9,7 @@ import Browse from "./pages/Browse";
 import Profile from "./pages/Profile";
 import Playlists from "./pages/Playlists";
 import AnimeDetail from "./pages/AnimeDetail";
+import Watch from "./pages/Watch";
 import Admin from "./pages/Admin";
 import NotFound from "./pages/NotFound";
 
@@ -27,6 +28,7 @@ const App = () => (
           <Route path="/profile" element={<Profile />} />
           <Route path="/playlists" element={<Playlists />} />
           <Route path="/anime/:id" element={<AnimeDetail />} />
+          <Route path="/watch/:episodeId" element={<Watch />} />
           <Route path="/admin" element={<Admin />} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
