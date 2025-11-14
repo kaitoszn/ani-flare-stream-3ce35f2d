@@ -8,55 +8,77 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Upload, Film, Tv, List, Pencil, Trash2 } from "lucide-react";
+import { Film, Tv, List, Pencil, Trash2, Plus } from "lucide-react";
 
 const Admin = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   
-  // Anime form state
-  const [animeTitle, setAnimeTitle] = useState("");
-  const [animeDescription, setAnimeDescription] = useState("");
-  const [coverImageFile, setCoverImageFile] = useState<File | null>(null);
-  const [bannerImageFile, setBannerImageFile] = useState<File | null>(null);
-  
-  // Season form state
-  const [selectedAnimeId, setSelectedAnimeId] = useState("");
-  const [seasonNumber, setSeasonNumber] = useState("");
-  const [seasonTitle, setSeasonTitle] = useState("");
-  const [seasonDescription, setSeasonDescription] = useState("");
-  
-  // Episode form state
-  const [selectedSeasonId, setSelectedSeasonId] = useState("");
-  const [episodeNumber, setEpisodeNumber] = useState("");
-  const [episodeTitle, setEpisodeTitle] = useState("");
-  const [episodeDescription, setEpisodeDescription] = useState("");
-  const [videoFile, setVideoFile] = useState<File | null>(null);
-  const [durationMinutes, setDurationMinutes] = useState("");
-
+  // Data lists
   const [animeList, setAnimeList] = useState<any[]>([]);
   const [seasonsList, setSeasonsList] = useState<any[]>([]);
   const [episodesList, setEpisodesList] = useState<any[]>([]);
+  const [filteredSeasons, setFilteredSeasons] = useState<any[]>([]);
+  const [filteredEpisodes, setFilteredEpisodes] = useState<any[]>([]);
   
-  // Edit episode state
+  // Editing states
+  const [editingAnime, setEditingAnime] = useState<any>(null);
+  const [editingSeason, setEditingSeason] = useState<any>(null);
   const [editingEpisode, setEditingEpisode] = useState<any>(null);
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editVideoFile, setEditVideoFile] = useState<File | null>(null);
+  const [animeDialogOpen, setAnimeDialogOpen] = useState(false);
+  const [seasonDialogOpen, setSeasonDialogOpen] = useState(false);
+  const [episodeDialogOpen, setEpisodeDialogOpen] = useState(false);
+  
+  // File states
+  const [coverImageFile, setCoverImageFile] = useState<File | null>(null);
+  const [bannerImageFile, setBannerImageFile] = useState<File | null>(null);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  
+  // Selected filters
+  const [selectedAnimeForSeasons, setSelectedAnimeForSeasons] = useState("");
+  const [selectedAnimeForEpisodes, setSelectedAnimeForEpisodes] = useState("");
+  const [selectedSeasonForEpisodes, setSelectedSeasonForEpisodes] = useState("");
 
   useEffect(() => {
     checkAdminAccess();
-    fetchAnime();
   }, []);
 
   useEffect(() => {
-    if (selectedSeasonId) {
-      fetchEpisodes(selectedSeasonId);
+    if (isAdmin) {
+      fetchAnime();
+      fetchAllSeasons();
+      fetchAllEpisodes();
     }
-  }, [selectedSeasonId]);
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (selectedAnimeForSeasons) {
+      const filtered = seasonsList.filter((s) => s.anime_id === selectedAnimeForSeasons);
+      setFilteredSeasons(filtered);
+    } else {
+      setFilteredSeasons(seasonsList);
+    }
+  }, [selectedAnimeForSeasons, seasonsList]);
+
+  useEffect(() => {
+    if (selectedSeasonForEpisodes) {
+      const filtered = episodesList.filter((e) => e.season_id === selectedSeasonForEpisodes);
+      setFilteredEpisodes(filtered);
+    } else if (selectedAnimeForEpisodes) {
+      const seasonIds = seasonsList
+        .filter((s) => s.anime_id === selectedAnimeForEpisodes)
+        .map((s) => s.id);
+      const filtered = episodesList.filter((e) => seasonIds.includes(e.season_id));
+      setFilteredEpisodes(filtered);
+    } else {
+      setFilteredEpisodes(episodesList);
+    }
+  }, [selectedAnimeForEpisodes, selectedSeasonForEpisodes, episodesList, seasonsList]);
 
   const checkAdminAccess = async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -93,11 +115,10 @@ const Admin = () => {
     }
   };
 
-  const fetchSeasons = async (animeId: string) => {
+  const fetchAllSeasons = async () => {
     const { data } = await supabase
       .from("seasons")
-      .select("*")
-      .eq("anime_id", animeId)
+      .select("*, anime:anime_id(title)")
       .order("season_number", { ascending: true });
     
     if (data) {
@@ -105,11 +126,10 @@ const Admin = () => {
     }
   };
 
-  const fetchEpisodes = async (seasonId: string) => {
+  const fetchAllEpisodes = async () => {
     const { data } = await supabase
       .from("episodes")
-      .select("*, seasons(title, season_number, anime_id)")
-      .eq("season_id", seasonId)
+      .select("*, seasons(title, season_number, anime_id, anime:anime_id(title))")
       .order("episode_number", { ascending: true });
     
     if (data) {
@@ -134,16 +154,34 @@ const Admin = () => {
     return publicUrl;
   };
 
-  const createAnime = async () => {
-    if (!animeTitle.trim()) {
+  const openAnimeDialog = (anime: any = null) => {
+    setEditingAnime(anime);
+    setCoverImageFile(null);
+    setBannerImageFile(null);
+    setAnimeDialogOpen(true);
+  };
+
+  const openSeasonDialog = (season: any = null) => {
+    setEditingSeason(season);
+    setSeasonDialogOpen(true);
+  };
+
+  const openEpisodeDialog = (episode: any = null) => {
+    setEditingEpisode(episode);
+    setVideoFile(null);
+    setEpisodeDialogOpen(true);
+  };
+
+  const saveAnime = async () => {
+    if (!editingAnime?.title?.trim()) {
       toast.error("Please enter anime title");
       return;
     }
 
     setLoading(true);
     try {
-      let coverUrl = null;
-      let bannerUrl = null;
+      let coverUrl = editingAnime.cover_image_url;
+      let bannerUrl = editingAnime.banner_image_url;
 
       if (coverImageFile) {
         coverUrl = await uploadImage(coverImageFile, "anime-images", "covers");
@@ -153,459 +191,418 @@ const Admin = () => {
         bannerUrl = await uploadImage(bannerImageFile, "anime-images", "banners");
       }
 
-      const { error } = await supabase.from("anime").insert({
-        title: animeTitle,
-        description: animeDescription || null,
+      const animeData = {
+        title: editingAnime.title,
+        description: editingAnime.description || null,
         cover_image_url: coverUrl,
         banner_image_url: bannerUrl,
-      });
+        status: editingAnime.status || 'ongoing',
+      };
 
-      if (error) throw error;
+      if (editingAnime.id) {
+        const { error } = await supabase
+          .from("anime")
+          .update(animeData)
+          .eq("id", editingAnime.id);
+        if (error) throw error;
+        toast.success("Anime updated successfully");
+      } else {
+        const { error } = await supabase.from("anime").insert(animeData);
+        if (error) throw error;
+        toast.success("Anime created successfully");
+      }
 
-      toast.success("Anime created successfully");
-      setAnimeTitle("");
-      setAnimeDescription("");
-      setCoverImageFile(null);
-      setBannerImageFile(null);
+      setAnimeDialogOpen(false);
       fetchAnime();
     } catch (error) {
-      toast.error("Error creating anime");
+      toast.error("Error saving anime");
     } finally {
       setLoading(false);
     }
   };
 
-  const createSeason = async () => {
-    if (!selectedAnimeId || !seasonNumber || !seasonTitle) {
+  const deleteAnime = async (id: string) => {
+    if (!confirm("Are you sure? This will delete all seasons and episodes for this anime.")) {
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { error } = await supabase.from("anime").delete().eq("id", id);
+      if (error) throw error;
+      toast.success("Anime deleted successfully");
+      fetchAnime();
+      fetchAllSeasons();
+      fetchAllEpisodes();
+    } catch (error) {
+      toast.error("Error deleting anime");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const saveSeason = async () => {
+    if (!editingSeason?.anime_id || !editingSeason?.season_number || !editingSeason?.title) {
       toast.error("Please fill in all required fields");
       return;
     }
 
     setLoading(true);
     try {
-      const { error } = await supabase.from("seasons").insert({
-        anime_id: selectedAnimeId,
-        season_number: parseInt(seasonNumber),
-        title: seasonTitle,
-        description: seasonDescription || null,
-      });
+      const seasonData = {
+        anime_id: editingSeason.anime_id,
+        season_number: parseInt(editingSeason.season_number),
+        title: editingSeason.title,
+        description: editingSeason.description || null,
+      };
 
-      if (error) throw error;
+      if (editingSeason.id) {
+        const { error } = await supabase
+          .from("seasons")
+          .update(seasonData)
+          .eq("id", editingSeason.id);
+        if (error) throw error;
+        toast.success("Season updated successfully");
+      } else {
+        const { error } = await supabase.from("seasons").insert(seasonData);
+        if (error) throw error;
+        toast.success("Season created successfully");
+      }
 
-      toast.success("Season created successfully");
-      setSeasonNumber("");
-      setSeasonTitle("");
-      setSeasonDescription("");
+      setSeasonDialogOpen(false);
+      fetchAllSeasons();
     } catch (error) {
-      toast.error("Error creating season");
+      toast.error("Error saving season");
     } finally {
       setLoading(false);
     }
   };
 
-  const createEpisode = async () => {
-    if (!selectedSeasonId || !episodeNumber || !episodeTitle || !videoFile) {
-      toast.error("Please fill in all required fields and select a video");
+  const deleteSeason = async (id: string) => {
+    if (!confirm("Are you sure? This will delete all episodes in this season.")) {
       return;
     }
 
     setLoading(true);
     try {
-      const videoUrl = await uploadImage(videoFile, "anime-videos", "episodes");
-
-      const { error } = await supabase.from("episodes").insert({
-        season_id: selectedSeasonId,
-        episode_number: parseInt(episodeNumber),
-        title: episodeTitle,
-        description: episodeDescription || null,
-        video_url: videoUrl,
-        duration_minutes: durationMinutes ? parseInt(durationMinutes) : null,
-      });
-
+      const { error } = await supabase.from("seasons").delete().eq("id", id);
       if (error) throw error;
-
-      toast.success("Episode created successfully");
-      setEpisodeNumber("");
-      setEpisodeTitle("");
-      setEpisodeDescription("");
-      setVideoFile(null);
-      setDurationMinutes("");
-      if (selectedSeasonId) {
-        fetchEpisodes(selectedSeasonId);
-      }
-    } catch (error: any) {
-      toast.error(error.message || "Error creating episode");
+      toast.success("Season deleted successfully");
+      fetchAllSeasons();
+      fetchAllEpisodes();
+    } catch (error) {
+      toast.error("Error deleting season");
     } finally {
       setLoading(false);
     }
   };
 
-  const updateEpisode = async () => {
-    if (!editingEpisode) return;
+  const saveEpisode = async () => {
+    if (!editingEpisode?.season_id || !editingEpisode?.episode_number || !editingEpisode?.title) {
+      toast.error("Please fill in all required fields");
+      return;
+    }
+
+    if (!editingEpisode.id && !videoFile) {
+      toast.error("Please select a video file");
+      return;
+    }
 
     setLoading(true);
     try {
       let videoUrl = editingEpisode.video_url;
 
-      if (editVideoFile) {
-        videoUrl = await uploadImage(editVideoFile, "anime-videos", "episodes");
+      if (videoFile) {
+        videoUrl = await uploadImage(videoFile, "anime-videos", "episodes");
       }
 
-      const { error } = await supabase
-        .from("episodes")
-        .update({
-          episode_number: editingEpisode.episode_number,
-          title: editingEpisode.title,
-          description: editingEpisode.description,
-          video_url: videoUrl,
-          duration_minutes: editingEpisode.duration_minutes,
-        })
-        .eq("id", editingEpisode.id);
+      const episodeData = {
+        season_id: editingEpisode.season_id,
+        episode_number: parseInt(editingEpisode.episode_number),
+        title: editingEpisode.title,
+        description: editingEpisode.description || null,
+        video_url: videoUrl,
+        duration_minutes: editingEpisode.duration_minutes ? parseInt(editingEpisode.duration_minutes) : null,
+      };
 
-      if (error) throw error;
+      if (editingEpisode.id) {
+        const { error } = await supabase
+          .from("episodes")
+          .update(episodeData)
+          .eq("id", editingEpisode.id);
+        if (error) throw error;
+        toast.success("Episode updated successfully");
+      } else {
+        const { error } = await supabase.from("episodes").insert(episodeData);
+        if (error) throw error;
+        toast.success("Episode created successfully");
+      }
 
-      toast.success("Episode updated successfully");
-      setEditDialogOpen(false);
-      setEditingEpisode(null);
-      setEditVideoFile(null);
-      fetchEpisodes(selectedSeasonId);
+      setEpisodeDialogOpen(false);
+      fetchAllEpisodes();
     } catch (error: any) {
-      toast.error(error.message || "Error updating episode");
+      toast.error(error.message || "Error saving episode");
     } finally {
       setLoading(false);
     }
   };
 
-  const deleteEpisode = async (episodeId: string) => {
-    if (!confirm("Are you sure you want to delete this episode?")) return;
+  const deleteEpisode = async (id: string) => {
+    if (!confirm("Are you sure you want to delete this episode?")) {
+      return;
+    }
 
     setLoading(true);
     try {
-      const { error } = await supabase
-        .from("episodes")
-        .delete()
-        .eq("id", episodeId);
-
+      const { error } = await supabase.from("episodes").delete().eq("id", id);
       if (error) throw error;
-
       toast.success("Episode deleted successfully");
-      fetchEpisodes(selectedSeasonId);
-    } catch (error: any) {
-      toast.error(error.message || "Error deleting episode");
+      fetchAllEpisodes();
+    } catch (error) {
+      toast.error("Error deleting episode");
     } finally {
       setLoading(false);
     }
   };
 
   if (!isAdmin) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <p>Checking admin access...</p>
-      </div>
-    );
+    return null;
   }
 
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      
-      <div className="container py-8">
+      <div className="container mx-auto px-4 py-8">
         <div className="mb-8">
-          <h1 className="text-4xl font-bold">Admin Dashboard</h1>
-          <p className="text-muted-foreground">
-            Manage anime content and episodes
-          </p>
+          <h1 className="text-4xl font-bold mb-2">Admin Dashboard</h1>
+          <p className="text-muted-foreground">Manage anime content, seasons, and episodes</p>
         </div>
 
         <Tabs defaultValue="anime" className="w-full">
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="grid w-full grid-cols-3 mb-8">
             <TabsTrigger value="anime">
               <Film className="mr-2 h-4 w-4" />
-              Create Anime
+              Anime
             </TabsTrigger>
-            <TabsTrigger value="season">
+            <TabsTrigger value="seasons">
               <Tv className="mr-2 h-4 w-4" />
-              Add Season
+              Seasons
             </TabsTrigger>
-            <TabsTrigger value="episode">
-              <Upload className="mr-2 h-4 w-4" />
-              Upload Episode
-            </TabsTrigger>
-            <TabsTrigger value="manage">
+            <TabsTrigger value="episodes">
               <List className="mr-2 h-4 w-4" />
-              Manage Episodes
+              Episodes
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="anime">
-            <Card className="border-border/40">
-              <CardHeader>
-                <CardTitle>Create New Anime</CardTitle>
-                <CardDescription>
-                  Add a new anime series to the platform
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="anime-title">Title *</Label>
-                  <Input
-                    id="anime-title"
-                    value={animeTitle}
-                    onChange={(e) => setAnimeTitle(e.target.value)}
-                    placeholder="Enter anime title"
-                  />
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <div>
+                  <CardTitle>Manage Anime</CardTitle>
+                  <CardDescription>Create and manage anime series</CardDescription>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="anime-description">Description</Label>
-                  <Textarea
-                    id="anime-description"
-                    value={animeDescription}
-                    onChange={(e) => setAnimeDescription(e.target.value)}
-                    placeholder="Enter anime description"
-                    rows={4}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="cover-image">Cover Image</Label>
-                  <Input
-                    id="cover-image"
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => setCoverImageFile(e.target.files?.[0] || null)}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="banner-image">Banner Image</Label>
-                  <Input
-                    id="banner-image"
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => setBannerImageFile(e.target.files?.[0] || null)}
-                  />
-                </div>
-                <Button onClick={createAnime} disabled={loading}>
-                  {loading ? "Creating..." : "Create Anime"}
+                <Button onClick={() => openAnimeDialog()}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Anime
                 </Button>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="season">
-            <Card className="border-border/40">
-              <CardHeader>
-                <CardTitle>Add New Season</CardTitle>
-                <CardDescription>
-                  Add a new season to an existing anime
-                </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="select-anime">Select Anime *</Label>
-                  <select
-                    id="select-anime"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background"
-                    value={selectedAnimeId}
-                    onChange={(e) => {
-                      setSelectedAnimeId(e.target.value);
-                      fetchSeasons(e.target.value);
-                    }}
-                  >
-                    <option value="">Select an anime</option>
-                    {animeList.map((anime) => (
-                      <option key={anime.id} value={anime.id}>
-                        {anime.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="season-number">Season Number *</Label>
-                  <Input
-                    id="season-number"
-                    type="number"
-                    value={seasonNumber}
-                    onChange={(e) => setSeasonNumber(e.target.value)}
-                    placeholder="1"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="season-title">Season Title *</Label>
-                  <Input
-                    id="season-title"
-                    value={seasonTitle}
-                    onChange={(e) => setSeasonTitle(e.target.value)}
-                    placeholder="Enter season title"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="season-description">Description</Label>
-                  <Textarea
-                    id="season-description"
-                    value={seasonDescription}
-                    onChange={(e) => setSeasonDescription(e.target.value)}
-                    placeholder="Enter season description"
-                  />
-                </div>
-                <Button onClick={createSeason} disabled={loading}>
-                  {loading ? "Creating..." : "Create Season"}
-                </Button>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="episode">
-            <Card className="border-border/40">
-              <CardHeader>
-                <CardTitle>Upload New Episode</CardTitle>
-                <CardDescription>
-                  Upload a new episode video to a season
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="select-anime-episode">Select Anime *</Label>
-                  <select
-                    id="select-anime-episode"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background"
-                    value={selectedAnimeId}
-                    onChange={(e) => {
-                      setSelectedAnimeId(e.target.value);
-                      fetchSeasons(e.target.value);
-                      setSelectedSeasonId("");
-                    }}
-                  >
-                    <option value="">Select an anime</option>
-                    {animeList.map((anime) => (
-                      <option key={anime.id} value={anime.id}>
-                        {anime.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="select-season">Select Season *</Label>
-                  <select
-                    id="select-season"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background"
-                    value={selectedSeasonId}
-                    onChange={(e) => setSelectedSeasonId(e.target.value)}
-                    disabled={!selectedAnimeId}
-                  >
-                    <option value="">Select a season</option>
-                    {seasonsList.map((season) => (
-                      <option key={season.id} value={season.id}>
-                        Season {season.season_number}: {season.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="episode-number">Episode Number *</Label>
-                  <Input
-                    id="episode-number"
-                    type="number"
-                    value={episodeNumber}
-                    onChange={(e) => setEpisodeNumber(e.target.value)}
-                    placeholder="1"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="episode-title">Episode Title *</Label>
-                  <Input
-                    id="episode-title"
-                    value={episodeTitle}
-                    onChange={(e) => setEpisodeTitle(e.target.value)}
-                    placeholder="Enter episode title"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="episode-description">Description</Label>
-                  <Textarea
-                    id="episode-description"
-                    value={episodeDescription}
-                    onChange={(e) => setEpisodeDescription(e.target.value)}
-                    placeholder="Enter episode description"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="duration">Duration (minutes)</Label>
-                  <Input
-                    id="duration"
-                    type="number"
-                    value={durationMinutes}
-                    onChange={(e) => setDurationMinutes(e.target.value)}
-                    placeholder="24"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="video-file">Video File (MP4) *</Label>
-                  <Input
-                    id="video-file"
-                    type="file"
-                    accept="video/mp4"
-                    onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
-                  />
-                </div>
-                <Button onClick={createEpisode} disabled={loading}>
-                  {loading ? "Uploading..." : "Upload Episode"}
-                </Button>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="manage">
-            <Card className="border-border/40">
-              <CardHeader>
-                <CardTitle>Manage Episodes</CardTitle>
-                <CardDescription>
-                  View, edit, and delete episodes
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="manage-anime">Select Anime</Label>
-                  <select
-                    id="manage-anime"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background"
-                    value={selectedAnimeId}
-                    onChange={(e) => {
-                      setSelectedAnimeId(e.target.value);
-                      fetchSeasons(e.target.value);
-                      setSelectedSeasonId("");
-                      setEpisodesList([]);
-                    }}
-                  >
-                    <option value="">Select an anime</option>
-                    {animeList.map((anime) => (
-                      <option key={anime.id} value={anime.id}>
-                        {anime.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="manage-season">Select Season</Label>
-                  <select
-                    id="manage-season"
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background"
-                    value={selectedSeasonId}
-                    onChange={(e) => setSelectedSeasonId(e.target.value)}
-                    disabled={!selectedAnimeId}
-                  >
-                    <option value="">Select a season</option>
-                    {seasonsList.map((season) => (
-                      <option key={season.id} value={season.id}>
-                        Season {season.season_number}: {season.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {episodesList.length > 0 && (
-                  <div className="rounded-md border border-border/40 mt-6">
+              <CardContent>
+                {animeList.length > 0 ? (
+                  <div className="rounded-md border">
                     <Table>
                       <TableHeader>
                         <TableRow>
+                          <TableHead>Title</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead>Description</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {animeList.map((anime) => (
+                          <TableRow key={anime.id}>
+                            <TableCell className="font-medium">{anime.title}</TableCell>
+                            <TableCell>{anime.status || 'ongoing'}</TableCell>
+                            <TableCell className="max-w-md truncate">
+                              {anime.description || "N/A"}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => openAnimeDialog(anime)}
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => deleteAnime(anime.id)}
+                                  disabled={loading}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : (
+                  <p className="text-center text-muted-foreground py-8">
+                    No anime found. Create your first anime series!
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="seasons">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <div>
+                  <CardTitle>Manage Seasons</CardTitle>
+                  <CardDescription>Create and manage anime seasons</CardDescription>
+                </div>
+                <Button onClick={() => openSeasonDialog({ anime_id: "" })}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Season
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <Label>Filter by Anime</Label>
+                  <Select value={selectedAnimeForSeasons} onValueChange={setSelectedAnimeForSeasons}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="All anime" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All anime</SelectItem>
+                      {animeList.map((anime) => (
+                        <SelectItem key={anime.id} value={anime.id}>
+                          {anime.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {filteredSeasons.length > 0 ? (
+                  <div className="rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Anime</TableHead>
+                          <TableHead>Season #</TableHead>
+                          <TableHead>Title</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {filteredSeasons.map((season) => (
+                          <TableRow key={season.id}>
+                            <TableCell>{season.anime?.title || "Unknown"}</TableCell>
+                            <TableCell>{season.season_number}</TableCell>
+                            <TableCell className="font-medium">{season.title}</TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => openSeasonDialog(season)}
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => deleteSeason(season.id)}
+                                  disabled={loading}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : (
+                  <p className="text-center text-muted-foreground py-8">
+                    No seasons found. Create your first season!
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="episodes">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <div>
+                  <CardTitle>Manage Episodes</CardTitle>
+                  <CardDescription>Create and manage episodes</CardDescription>
+                </div>
+                <Button onClick={() => openEpisodeDialog({ season_id: "" })}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Episode
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Filter by Anime</Label>
+                    <Select value={selectedAnimeForEpisodes} onValueChange={(value) => {
+                      setSelectedAnimeForEpisodes(value);
+                      setSelectedSeasonForEpisodes("");
+                    }}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="All anime" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All anime</SelectItem>
+                        {animeList.map((anime) => (
+                          <SelectItem key={anime.id} value={anime.id}>
+                            {anime.title}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Filter by Season</Label>
+                    <Select 
+                      value={selectedSeasonForEpisodes} 
+                      onValueChange={setSelectedSeasonForEpisodes}
+                      disabled={!selectedAnimeForEpisodes || selectedAnimeForEpisodes === "all"}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="All seasons" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All seasons</SelectItem>
+                        {seasonsList
+                          .filter((s) => !selectedAnimeForEpisodes || selectedAnimeForEpisodes === "all" || s.anime_id === selectedAnimeForEpisodes)
+                          .map((season) => (
+                            <SelectItem key={season.id} value={season.id}>
+                              Season {season.season_number}: {season.title}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {filteredEpisodes.length > 0 ? (
+                  <div className="rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Anime</TableHead>
+                          <TableHead>Season</TableHead>
                           <TableHead>Episode #</TableHead>
                           <TableHead>Title</TableHead>
                           <TableHead>Duration</TableHead>
@@ -613,11 +610,11 @@ const Admin = () => {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {episodesList.map((episode) => (
+                        {filteredEpisodes.map((episode) => (
                           <TableRow key={episode.id}>
-                            <TableCell className="font-medium">
-                              {episode.episode_number}
-                            </TableCell>
+                            <TableCell>{episode.seasons?.anime?.title || "Unknown"}</TableCell>
+                            <TableCell>S{episode.seasons?.season_number || "?"}</TableCell>
+                            <TableCell className="font-medium">{episode.episode_number}</TableCell>
                             <TableCell>{episode.title}</TableCell>
                             <TableCell>
                               {episode.duration_minutes ? `${episode.duration_minutes} min` : "N/A"}
@@ -627,10 +624,7 @@ const Admin = () => {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  onClick={() => {
-                                    setEditingEpisode(episode);
-                                    setEditDialogOpen(true);
-                                  }}
+                                  onClick={() => openEpisodeDialog(episode)}
                                 >
                                   <Pencil className="h-4 w-4" />
                                 </Button>
@@ -649,11 +643,9 @@ const Admin = () => {
                       </TableBody>
                     </Table>
                   </div>
-                )}
-
-                {selectedSeasonId && episodesList.length === 0 && (
+                ) : (
                   <p className="text-center text-muted-foreground py-8">
-                    No episodes found for this season
+                    No episodes found. Create your first episode!
                   </p>
                 )}
               </CardContent>
@@ -661,103 +653,269 @@ const Admin = () => {
           </TabsContent>
         </Tabs>
 
-        <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-          <DialogContent className="max-w-2xl">
+        {/* Anime Dialog */}
+        <Dialog open={animeDialogOpen} onOpenChange={setAnimeDialogOpen}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Edit Episode</DialogTitle>
+              <DialogTitle>{editingAnime?.id ? "Edit" : "Create"} Anime</DialogTitle>
               <DialogDescription>
-                Update episode details or replace the video file
+                {editingAnime?.id ? "Update anime details" : "Add a new anime series"}
               </DialogDescription>
             </DialogHeader>
-            {editingEpisode && (
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="edit-episode-number">Episode Number</Label>
-                  <Input
-                    id="edit-episode-number"
-                    type="number"
-                    value={editingEpisode.episode_number}
-                    onChange={(e) =>
-                      setEditingEpisode({
-                        ...editingEpisode,
-                        episode_number: parseInt(e.target.value),
-                      })
-                    }
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-episode-title">Title</Label>
-                  <Input
-                    id="edit-episode-title"
-                    value={editingEpisode.title}
-                    onChange={(e) =>
-                      setEditingEpisode({
-                        ...editingEpisode,
-                        title: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-episode-description">Description</Label>
-                  <Textarea
-                    id="edit-episode-description"
-                    value={editingEpisode.description || ""}
-                    onChange={(e) =>
-                      setEditingEpisode({
-                        ...editingEpisode,
-                        description: e.target.value,
-                      })
-                    }
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-duration">Duration (minutes)</Label>
-                  <Input
-                    id="edit-duration"
-                    type="number"
-                    value={editingEpisode.duration_minutes || ""}
-                    onChange={(e) =>
-                      setEditingEpisode({
-                        ...editingEpisode,
-                        duration_minutes: e.target.value ? parseInt(e.target.value) : null,
-                      })
-                    }
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-video-file">
-                    Replace Video File (MP4)
-                  </Label>
-                  <Input
-                    id="edit-video-file"
-                    type="file"
-                    accept="video/mp4"
-                    onChange={(e) => setEditVideoFile(e.target.files?.[0] || null)}
-                  />
-                  {!editVideoFile && (
-                    <p className="text-sm text-muted-foreground">
-                      Leave empty to keep the current video
-                    </p>
-                  )}
-                </div>
-                <div className="flex justify-end gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setEditDialogOpen(false);
-                      setEditingEpisode(null);
-                      setEditVideoFile(null);
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button onClick={updateEpisode} disabled={loading}>
-                    {loading ? "Updating..." : "Update Episode"}
-                  </Button>
-                </div>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="anime-title">Title *</Label>
+                <Input
+                  id="anime-title"
+                  value={editingAnime?.title || ""}
+                  onChange={(e) =>
+                    setEditingAnime({ ...editingAnime, title: e.target.value })
+                  }
+                  placeholder="Enter anime title"
+                />
               </div>
-            )}
+              <div className="space-y-2">
+                <Label htmlFor="anime-description">Description</Label>
+                <Textarea
+                  id="anime-description"
+                  value={editingAnime?.description || ""}
+                  onChange={(e) =>
+                    setEditingAnime({ ...editingAnime, description: e.target.value })
+                  }
+                  placeholder="Enter anime description"
+                  rows={4}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="anime-status">Status</Label>
+                <Select
+                  value={editingAnime?.status || "ongoing"}
+                  onValueChange={(value) =>
+                    setEditingAnime({ ...editingAnime, status: value })
+                  }
+                >
+                  <SelectTrigger id="anime-status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ongoing">Ongoing</SelectItem>
+                    <SelectItem value="completed">Completed</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="cover-image">Cover Image</Label>
+                <Input
+                  id="cover-image"
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => setCoverImageFile(e.target.files?.[0] || null)}
+                />
+                {editingAnime?.cover_image_url && !coverImageFile && (
+                  <p className="text-sm text-muted-foreground">Current image will be kept</p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="banner-image">Banner Image</Label>
+                <Input
+                  id="banner-image"
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => setBannerImageFile(e.target.files?.[0] || null)}
+                />
+                {editingAnime?.banner_image_url && !bannerImageFile && (
+                  <p className="text-sm text-muted-foreground">Current image will be kept</p>
+                )}
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setAnimeDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button onClick={saveAnime} disabled={loading}>
+                  {loading ? "Saving..." : editingAnime?.id ? "Update" : "Create"}
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Season Dialog */}
+        <Dialog open={seasonDialogOpen} onOpenChange={setSeasonDialogOpen}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{editingSeason?.id ? "Edit" : "Create"} Season</DialogTitle>
+              <DialogDescription>
+                {editingSeason?.id ? "Update season details" : "Add a new season"}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="season-anime">Anime *</Label>
+                <Select
+                  value={editingSeason?.anime_id || ""}
+                  onValueChange={(value) =>
+                    setEditingSeason({ ...editingSeason, anime_id: value })
+                  }
+                >
+                  <SelectTrigger id="season-anime">
+                    <SelectValue placeholder="Select an anime" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {animeList.map((anime) => (
+                      <SelectItem key={anime.id} value={anime.id}>
+                        {anime.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="season-number">Season Number *</Label>
+                <Input
+                  id="season-number"
+                  type="number"
+                  value={editingSeason?.season_number || ""}
+                  onChange={(e) =>
+                    setEditingSeason({ ...editingSeason, season_number: e.target.value })
+                  }
+                  placeholder="1"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="season-title">Title *</Label>
+                <Input
+                  id="season-title"
+                  value={editingSeason?.title || ""}
+                  onChange={(e) =>
+                    setEditingSeason({ ...editingSeason, title: e.target.value })
+                  }
+                  placeholder="Enter season title"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="season-description">Description</Label>
+                <Textarea
+                  id="season-description"
+                  value={editingSeason?.description || ""}
+                  onChange={(e) =>
+                    setEditingSeason({ ...editingSeason, description: e.target.value })
+                  }
+                  placeholder="Enter season description"
+                  rows={4}
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setSeasonDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button onClick={saveSeason} disabled={loading}>
+                  {loading ? "Saving..." : editingSeason?.id ? "Update" : "Create"}
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Episode Dialog */}
+        <Dialog open={episodeDialogOpen} onOpenChange={setEpisodeDialogOpen}>
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{editingEpisode?.id ? "Edit" : "Create"} Episode</DialogTitle>
+              <DialogDescription>
+                {editingEpisode?.id ? "Update episode details" : "Add a new episode"}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="episode-season">Season *</Label>
+                <Select
+                  value={editingEpisode?.season_id || ""}
+                  onValueChange={(value) =>
+                    setEditingEpisode({ ...editingEpisode, season_id: value })
+                  }
+                >
+                  <SelectTrigger id="episode-season">
+                    <SelectValue placeholder="Select a season" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {seasonsList.map((season) => (
+                      <SelectItem key={season.id} value={season.id}>
+                        {season.anime?.title || "Unknown"} - Season {season.season_number}: {season.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="episode-number">Episode Number *</Label>
+                <Input
+                  id="episode-number"
+                  type="number"
+                  value={editingEpisode?.episode_number || ""}
+                  onChange={(e) =>
+                    setEditingEpisode({ ...editingEpisode, episode_number: e.target.value })
+                  }
+                  placeholder="1"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="episode-title">Title *</Label>
+                <Input
+                  id="episode-title"
+                  value={editingEpisode?.title || ""}
+                  onChange={(e) =>
+                    setEditingEpisode({ ...editingEpisode, title: e.target.value })
+                  }
+                  placeholder="Enter episode title"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="episode-description">Description</Label>
+                <Textarea
+                  id="episode-description"
+                  value={editingEpisode?.description || ""}
+                  onChange={(e) =>
+                    setEditingEpisode({ ...editingEpisode, description: e.target.value })
+                  }
+                  placeholder="Enter episode description"
+                  rows={3}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="episode-duration">Duration (minutes)</Label>
+                <Input
+                  id="episode-duration"
+                  type="number"
+                  value={editingEpisode?.duration_minutes || ""}
+                  onChange={(e) =>
+                    setEditingEpisode({ ...editingEpisode, duration_minutes: e.target.value })
+                  }
+                  placeholder="24"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="episode-video">
+                  Video File (MP4) {!editingEpisode?.id && "*"}
+                </Label>
+                <Input
+                  id="episode-video"
+                  type="file"
+                  accept="video/mp4"
+                  onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
+                />
+                {editingEpisode?.video_url && !videoFile && (
+                  <p className="text-sm text-muted-foreground">Current video will be kept</p>
+                )}
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setEpisodeDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button onClick={saveEpisode} disabled={loading}>
+                  {loading ? "Saving..." : editingEpisode?.id ? "Update" : "Create"}
+                </Button>
+              </div>
+            </div>
           </DialogContent>
         </Dialog>
       </div>
